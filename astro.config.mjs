@@ -63,4 +63,16 @@ export default defineConfig({
   // sitemap() lists every route; singleSitemap turns that into /sitemap.xml,
   // which robots.txt (src/pages/robots.txt.ts) points to.
   integrations: [sitemap(), singleSitemap],
+  // Every Webflow URL is kept as-is. These send the Skeleton template's default routes (never public on
+  // this site, but common guesses) and Webflow's stray CMS template pages to their live counterparts.
+  redirects: {
+    '/contact-us': '/general-requests',
+    '/appointment-request': '/make-an-appointment',
+    '/photo-gallery': '/gallery',
+    '/services': '/all-services',
+    '/online-forms': '/forms',
+    '/how-did-we-do': '/client-feedback',
+    '/doctors/dr-mary-alys': '/',
+    '/categories/health': '/',
+  },
 });

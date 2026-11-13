@@ -80,32 +80,33 @@ export interface SiteInfo {
 // so components/pages have something real to render while the skeleton is
 // being built and reviewed.
 export const siteInfo: SiteInfo = {
-  practiceName: "[Practice Name]",
-  phoneNumber: "(000) 000-0000",
-  email: "hello@example.com",
-  address: "123 Main St",
-  addressLine2: "[City, ST 00000]",
-  bookingUrl: "/appointment-request",
-  bookingLabel: "Book Now",
-  cityState: "[City, ST]",
-  hours: "<p>Mon&ndash;Fri: 8am&ndash;6pm<br>Sat: 9am&ndash;1pm<br>Sun: Closed</p>",
-  // Exactly 160 characters — replace during client intake with real copy.
+  // From the live Webflow site (emcanimalhospital.com) — homepage contact section, footer and nav.
+  practiceName: "East Montgomery County Animal Hospital",
+  phoneNumber: "(281) 689-9999",
+  email: "emcanimalhospital@gmail.com",
+  address: "16715 FM 1485",
+  addressLine2: "Conroe, TX 77306",
+  addressLocality: "Conroe",
+  addressRegion: "TX",
+  postalCode: "77306",
+  addressLink: "https://maps.app.goo.gl/tPsx9YrmK2qiyJiM8",
+  bookingUrl: "/make-an-appointment",
+  bookingLabel: "Appointment Request",
+  cityState: "Conroe, TX",
+  businessSchemaType: "VeterinaryCare",
+  businessDescription: "East Montgomery County Animal Hospital is a locally owned, full-service veterinary hospital in Conroe, TX.",
+  hours: "<p>Monday: Closed<br>Tue-Fri: 7:30 am - 5:00 pm<br>Closed from 1:00 pm - 2:00 pm for lunch<br>Saturday: 8:00 am - 12:00 pm<br>Sunday: Closed</p>",
+  openingHoursSpecification: [
+    { dayOfWeek: ["Tuesday", "Wednesday", "Thursday", "Friday"], opens: "07:30", closes: "13:00" },
+    { dayOfWeek: ["Tuesday", "Wednesday", "Thursday", "Friday"], opens: "14:00", closes: "17:00" },
+    { dayOfWeek: ["Saturday"], opens: "08:00", closes: "12:00" },
+  ],
   footerAbout:
-    "[Practice Name] provides compassionate, high-quality veterinary care for dogs, cats, and other companion animals throughout [City, ST] and the surrounding area.",
-  // Example values — replace during client intake. Kept non-empty (same
-  // reasoning as the other placeholder fields above) so ReputationWidget's
-  // "leave a public review" stage actually has links to render instead of
-  // silently filtering all three out.
-  googleReviewsLink: "https://g.page/r/example/review",
-  facebookReviewsLink: "https://www.facebook.com/example/reviews",
-  yelpReviewLink: "https://www.yelp.com/biz/example",
-  googleRating: 4.8, // example value — matches the real V2 export's placeholder rating
-  googleReviewCount: 120, // example value only, not sourced from anywhere real
-  url: "https://example.com", // REPLACE with the real domain before launch — see the field comment above
-  // Placeholder mark + wordmark (scripts/generate-logo-placeholders.mjs) —
-  // proves Header's crossfade renders end-to-end. REPLACE both with the
-  // client's real logo files before launch (same public/ paths, or update
-  // these to point at new ones).
-  logoWhite: "/logo-white.svg",
-  logoColor: "/logo-color.svg",
+    "East Montgomery County Animal Hospital is a locally owned, full-service veterinary hospital caring for dogs and cats in Conroe, TX and the surrounding area.",
+  googleReviewsLink: "https://search.google.com/local/writereview?placeid=ChIJf8ZsqQlPR4YRE9P5Ltn_nkU",
+  yelpReviewLink: "https://www.yelp.com/writeareview/biz/zOG3yqeuA5N0khUniMdJkA?return_url=%2Fbiz%2FzOG3yqeuA5N0khUniMdJkA&source=biz_details_war_button",
+  googleWidgetId: "ChIJf8ZsqQlPR4YRE9P5Ltn_nkU",
+  url: "https://www.emcanimalhospital.com",
+  logoWhite: "/images/site/615d1ce02622ec5fe0ac70e9_097b0e974a1673d328035e9984c6ea29_emc-logo-icon.png",
+  logoColor: "/images/site/615d1ce02622ec5fe0ac70e9_097b0e974a1673d328035e9984c6ea29_emc-logo-icon.png",
 };

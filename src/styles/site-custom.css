@@ -1,0 +1,71 @@
+/* Site-wide custom code from the Webflow project settings (head + footer embeds), ported as-is.
+   Values that the token contract treats as literals (colors, timings) are not used here. */
+
+html {
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Rich-text bullets: alternating paw icons (Webflow head code). */
+.page-rt ul { padding-left: .5em; list-style: none; }
+.page-rt ul li {
+  position: relative;
+  padding-left: 2em;
+  list-style: none;
+  vertical-align: top;
+  margin-top: 1em;
+  margin-bottom: 1em;
+}
+.page-rt ul li:before {
+  content: url('/images/site/615e49006307432a452ca90a_icon-paw-red.svg');
+  position: absolute;
+  top: -0.375em;
+  bottom: auto;
+  left: 0;
+  right: auto;
+  font-weight: bold;
+  font-size: 2em;
+  width: .6em;
+}
+.page-rt ul li:nth-child(odd)::before { content: url('/images/site/615e490052a36fc82079590e_icon-paw2-red.svg'); }
+
+/* UserWay button position (footer embed + site footer code; both blocks kept, same order). */
+body .uwy.userway_p1 .uai {
+  top: auto !important;
+  right: auto !important;
+  left: 24px !important;
+  bottom: 20px !important;
+}
+@media only screen and (min-width: 200px) and (max-width: 767px) {
+  body .uwy.userway_p1 .uai {
+    top: auto !important;
+    right: 20px !important;
+    left: auto !important;
+    bottom: 18px !important;
+  }
+}
+body .uwy.userway_p1 .userway_buttons_wrapper {
+  top: auto !important;
+  right: auto !important;
+  left: 3em !important;
+  bottom: 1em !important;
+}
+@media only screen and (min-width: 200px) and (max-width: 1080px) {
+  body .uwy.userway_p1 .userway_buttons_wrapper {
+    top: auto !important;
+    right: -2em !important;
+    left: auto !important;
+    bottom: 5px !important;
+  }
+}
+
+/* Cherry floating estimator offsets (site footer code). */
+@media (min-width: 992px) {
+  [class*="floatingEstimator-floatingContainer"] { bottom: 10em !important; }
+}
+@media (max-width: 991px) {
+  [class*="floatingEstimator-floatingContainer"] { bottom: 13em !important; }
+}
+
+/* Astro renders <main> around each page's .main-wrapper; keep it out of the layout. */
+main#main-content { display: contents; }

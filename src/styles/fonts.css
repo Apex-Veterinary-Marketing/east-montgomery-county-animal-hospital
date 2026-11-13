@@ -32,7 +32,41 @@
  *      those two import paths to the new package's equivalent files, or
  *      drop the preload if the new choice doesn't need it
  */
-@import "@fontsource/inter/400.css";
-@import "@fontsource/inter/500.css";
-@import "@fontsource/inter/600.css";
-@import "@fontsource/inter/700.css";
+/* East Montgomery County: the three Google families + weights the live Webflow site loads
+   (WebFont.load: Lato, Ubuntu, Montserrat), self-hosted. */
+@import "@fontsource/lato/100.css";
+@import "@fontsource/lato/100-italic.css";
+@import "@fontsource/lato/300.css";
+@import "@fontsource/lato/300-italic.css";
+@import "@fontsource/lato/400.css";
+@import "@fontsource/lato/400-italic.css";
+@import "@fontsource/lato/700.css";
+@import "@fontsource/lato/700-italic.css";
+@import "@fontsource/lato/900.css";
+@import "@fontsource/lato/900-italic.css";
+@import "@fontsource/ubuntu/300.css";
+@import "@fontsource/ubuntu/300-italic.css";
+@import "@fontsource/ubuntu/400.css";
+@import "@fontsource/ubuntu/400-italic.css";
+@import "@fontsource/ubuntu/500.css";
+@import "@fontsource/ubuntu/500-italic.css";
+@import "@fontsource/ubuntu/700.css";
+@import "@fontsource/ubuntu/700-italic.css";
+@import "@fontsource/montserrat/100.css";
+@import "@fontsource/montserrat/100-italic.css";
+@import "@fontsource/montserrat/200.css";
+@import "@fontsource/montserrat/200-italic.css";
+@import "@fontsource/montserrat/300.css";
+@import "@fontsource/montserrat/300-italic.css";
+@import "@fontsource/montserrat/400.css";
+@import "@fontsource/montserrat/400-italic.css";
+@import "@fontsource/montserrat/500.css";
+@import "@fontsource/montserrat/500-italic.css";
+@import "@fontsource/montserrat/600.css";
+@import "@fontsource/montserrat/600-italic.css";
+@import "@fontsource/montserrat/700.css";
+@import "@fontsource/montserrat/700-italic.css";
+@import "@fontsource/montserrat/800.css";
+@import "@fontsource/montserrat/800-italic.css";
+@import "@fontsource/montserrat/900.css";
+@import "@fontsource/montserrat/900-italic.css";
