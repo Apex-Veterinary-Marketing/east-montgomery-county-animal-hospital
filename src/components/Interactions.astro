@@ -114,10 +114,14 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
     runs.set(kind, token);
     if (dur <= 0 || reduce) { apply(to); return Promise.resolve(); }
     return new Promise<void>((res) => {
-      const t0 = performance.now();
+      // like webflow.js, the clock starts at the first frame actually drawn — not when the tween is
+      // scheduled — so a busy main thread (scroll, image decode) can't eat the start of the animation
+      // and make it appear already finished
+      let t0 = -1;
       const step = (now: number) => {
         if (runs.get(kind) !== token) return res();
-        const k = Math.min(1, (now - t0) / dur);
+        if (t0 < 0) t0 = now;
+        const k = Math.max(0, Math.min(1, (now - t0) / dur));
         const e = ease(k);
         apply(from.map((f, i) => f + (to[i] - f) * e));
         if (k < 1) requestAnimationFrame(step); else res();
@@ -175,7 +179,11 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       if (list.useFirstGroupAsInitialState) await Promise.all(groups[0].actionItems.map((it: Cfg) => runItem({ ...it, config: { ...it.config, duration: 0, delay: 0 } }, trigger)));
       return;
     }
-    for (const g of groups) await Promise.all(g.actionItems.map((it: Cfg) => runItem(it, trigger)));
+    // like webflow.js (startActionGroup: `0===o&&y&&o++`): with useFirstGroupAsInitialState the first
+    // group is only the initial state (applied at bind time), so playback starts at the second group —
+    // playing it would add its duration (often 500ms) as a dead delay before the real animation
+    const start = list.useFirstGroupAsInitialState && groups.length > 1 ? 1 : 0;
+    for (const g of groups.slice(start)) await Promise.all(g.actionItems.map((it: Cfg) => runItem(it, trigger)));
   }
 
   // ---------- events ----------
@@ -199,6 +207,12 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
     const play = (el: Element | null) => (delay && !reduce ? setTimeout(() => playList(listId, el), delay) : playList(listId, el));
     const els = triggers(ev);
     if (!els.length) continue;
+    // webflow.js renders every event's initial-state group when it binds the event (not only for
+    // scroll reveals, which do it per element below)
+    if (!ev.eventTypeId.startsWith("SCROLL_") && inMq(ev) && IX.actionLists[listId]?.useFirstGroupAsInitialState) {
+      if (ev.target?.appliesTo === "PAGE") playList(listId, null, true);
+      else for (const el of els) playList(listId, el, true);
+    }
     switch (ev.eventTypeId) {
       case "PAGE_START":
         if (inMq(ev)) play(null);
@@ -366,6 +380,9 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       }
     };
     btn.addEventListener("click", () => setOpen(!isOpen));
+    // like webflow.js: tapping any link inside the open menu closes it (e.g. "How'd We Do?" opens its
+    // popup with the menu out of the way instead of on top of it)
+    menu.addEventListener("click", (e) => { if (isOpen && (e.target as Element).closest("a")) setOpen(false); });
     btn.addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") setOpen(!isOpen); });
     document.addEventListener("click", (e) => { if (isOpen && !nav.contains(e.target as Node)) setOpen(false); });
     addEventListener("resize", () => { if (isOpen && innerWidth > 991) setOpen(false); });
@@ -504,9 +521,23 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       t.addEventListener("click", () => show(k));
       strip.appendChild(t);
     });
+    const view = bd.querySelector<HTMLElement>(".w-lightbox-view")!;
+    // like webflow.js: a group gets .w-lightbox-group (smaller view, room for the strip) and a click on
+    // the picture goes to the next one
+    if (items.length > 1) {
+      bd.querySelector(".w-lightbox-content")!.classList.add("w-lightbox-group");
+      bd.querySelector(".w-lightbox-figure")!.addEventListener("click", (e) => { e.stopPropagation(); show(i + 1); });
+    }
+    // the ported Webflow CSS starts .w-lightbox-view at opacity 0; webflow.js fades it in once the
+    // image has loaded — without this the big picture never shows
+    const reveal = () => { view.style.transition = reduce ? "none" : "opacity 300ms"; view.style.opacity = "1"; };
+    img.addEventListener("load", reveal);
     const show = (k: number) => {
       i = (k + items.length) % items.length;
+      view.style.transition = "none";
+      view.style.opacity = "0";
       img.src = items[i].url;
+      if (img.complete && img.naturalWidth) requestAnimationFrame(reveal);
       [...strip.children].forEach((c, n) => c.classList.toggle("w-lightbox-active", n === i));
       left.classList.toggle("w-lightbox-inactive", items.length < 2);
       right.classList.toggle("w-lightbox-inactive", items.length < 2);
@@ -529,6 +560,24 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
     show(i);
     bd.style.transition = reduce ? "none" : "opacity 300ms";
     requestAnimationFrame(() => { bd.style.opacity = "1"; bd.focus(); });
+  }
+
+  // Gravity Forms iframe auto-height (agency resizer from Pacific Grove's GravityFormEmbed.astro). The
+  // live site's gfembed.min.js now 404s, so embeds stayed at their fixed height. The embedded GF page
+  // answers {message:"size"} with its body height; ask every 500ms while the iframe is visible (the
+  // How'd We Do? popup form measures 0 until opened) and match replies by source window.
+  const gfFrames = () => [...document.querySelectorAll<HTMLIFrameElement>("iframe.gfiframe")];
+  if (gfFrames().length) {
+    gfFrames().forEach((f) => { if (f.src.startsWith("http:")) f.src = f.src.replace(/^http:/, "https:"); });
+    addEventListener("message", (e) => {
+      if (e.data?.message !== "size") return;
+      const frame = gfFrames().find((f) => f.contentWindow === e.source);
+      const h = parseInt(e.data.height, 10);
+      if (frame && h > 50) { frame.height = String(h); frame.setAttribute("scrolling", "no"); }
+    });
+    setInterval(() => {
+      gfFrames().forEach((f, i) => { if (f.offsetParent) f.contentWindow?.postMessage({ message: "size", index: i }, "*"); });
+    }, 500);
   }
 
   // Webflow forms: Webflow's form handling doesn't come along. Until each form is wired to its

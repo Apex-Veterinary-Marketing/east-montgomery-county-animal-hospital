@@ -69,3 +69,13 @@ body .uwy.userway_p1 .userway_buttons_wrapper {
 
 /* Astro renders <main> around each page's .main-wrapper; keep it out of the layout. */
 main#main-content { display: contents; }
+
+/* Deviation from live (requested in QA 2026-11-22): on phones live keeps the cat and the Gravity
+   Forms iframe side by side, which squeezes the form to ~40px and makes it unusable. Stack them
+   instead: cat centered on top, form full width below. Applies to every form page with the cat
+   sidebar + GF iframe (new client admittance, annual update, new pet form, and later embeds). */
+@media screen and (max-width: 767px) {
+  .section-flex:has(.gfiframe) { grid-template-columns: 1fr; justify-items: stretch; }
+  .section-flex:has(.gfiframe) > :first-child { justify-self: center; }
+  .section-flex:has(.gfiframe) .cat-breaking-side-bar { position: static; }
+}
