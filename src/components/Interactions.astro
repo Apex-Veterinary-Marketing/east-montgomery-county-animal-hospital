@@ -342,6 +342,8 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
     btn.setAttribute("aria-controls", overlay.id);
     btn.setAttribute("aria-expanded", "false");
     let isOpen = false;
+    // webflow.js slides the menu from -(navbar content height + menu outer height), not just the menu height
+    const navH = () => { const cs = getComputedStyle(nav); return nav.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom); };
     const setOpen = (o: boolean) => {
       isOpen = o;
       btn.classList.toggle("w--open", o);
@@ -357,7 +359,7 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
         // like webflow.js: the overlay spans the whole page; the menu itself caps at its CSS
         // max-height (90vh) and scrolls, so opened submenus are never cut off
         overlay.style.height = `${document.documentElement.scrollHeight}px`;
-        const h = menu.offsetHeight;
+        const h = menu.offsetHeight + navH();
         menu.style.transition = "none";
         menu.style.transform = `translateY(-${h}px)`;
         requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -365,7 +367,7 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
           menu.style.transform = "translateY(0px)";
         }));
       } else {
-        const h = menu.offsetHeight;
+        const h = menu.offsetHeight + navH();
         menu.style.transition = reduce ? "none" : `transform ${dur}ms ease`;
         menu.style.transform = `translateY(-${h}px)`;
         setTimeout(() => {
@@ -575,8 +577,15 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       const h = parseInt(e.data.height, 10);
       if (frame && h > 50) { frame.height = String(h); frame.setAttribute("scrolling", "no"); }
     });
+    // reCAPTCHA can't draw inside a form that loaded while hidden (the How'd We Do? popup form loads
+    // with the page at 0 size): reload such a frame once, the first time it becomes visible
+    const hiddenAtLoad = new Set(gfFrames().filter((f) => !f.offsetParent));
     setInterval(() => {
-      gfFrames().forEach((f, i) => { if (f.offsetParent) f.contentWindow?.postMessage({ message: "size", index: i }, "*"); });
+      gfFrames().forEach((f, i) => {
+        if (!f.offsetParent) return;
+        if (hiddenAtLoad.delete(f)) { f.src = f.src; return; }
+        f.contentWindow?.postMessage({ message: "size", index: i }, "*");
+      });
     }, 500);
   }
 
