@@ -79,3 +79,25 @@ main#main-content { display: contents; }
   .section-flex:has(.gfiframe) > :first-child { justify-self: center; }
   .section-flex:has(.gfiframe) .cat-breaking-side-bar { position: static; }
 }
+
+/* How'd We Do popup never taller than the screen (QA 2026-11-26): after Dislike the form made the modal
+   taller than short screens, so its top (close X + pet image) went off-screen and it couldn't be closed.
+   The modal is capped in vh and its content scrolls; the space above it keeps the pet + X visible. */
+.rm-wrapper .rm-modal-wrapper {
+  min-height: min(400px, calc(100vh - 14em));
+  max-height: calc(100vh - 14em);
+  max-height: calc(100dvh - 14em);
+  align-items: flex-start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.rm-wrapper .rm-modal-wrapper > .rm-content { margin-top: auto; margin-bottom: auto; }
+@media screen and (max-width: 479px) {
+  .rm-wrapper .rm-modal-wrapper {
+    min-height: 0;
+    max-height: min(80vh, calc(100vh - 8em));
+    max-height: min(80dvh, calc(100dvh - 8em));
+  }
+}
