@@ -101,3 +101,10 @@ main#main-content { display: contents; }
     max-height: min(80dvh, calc(100dvh - 8em));
   }
 }
+
+/* Cherry's button (z-index 9999) also sat on top of the open How'd We Do popup (covered "Dislike" on phones),
+   the gallery lightbox thumbnails and the open mobile menu → hide it while any of them is open
+   (QA 2026-11-28, no-overlap rule; same as HVSE). */
+body:has(.rm-wrapper[style*="display: flex"]) [class*="floatingEstimator-floatingContainer"],
+body:has(.w-lightbox-backdrop) [class*="floatingEstimator-floatingContainer"],
+body:has(.w-nav-button.w--open) [class*="floatingEstimator-floatingContainer"] { display: none !important; }

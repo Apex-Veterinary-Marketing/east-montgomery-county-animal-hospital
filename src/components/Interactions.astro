@@ -6,7 +6,49 @@
 //  2. Webflow components: nav menu (mobile overlay), dropdowns, review slider, lightbox, forms,
 //     and the Google reviews pill embed.
 import ix2 from "../webflow/ix2.json";
-const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists });
+
+const actionLists: Record<string, any> = structuredClone(ix2.actionLists);
+// Deviation from the Webflow original (agency QA rule 2026-11-25): a click toggle must only open/close the
+// item that was clicked. When a MOUSE_CLICK / MOUSE_SECOND_CLICK pair shares a trigger and the open list scopes
+// a selector to the clicked element (useEventTarget CHILDREN/PARENT/SIBLINGS), the close list's unscoped items
+// with that same selector get the same scope. (Guards re-ports when a close list is page-wide.)
+{
+  const evList = Object.values(ix2.events) as any[];
+  for (const close of evList.filter((e) => e.eventTypeId === "MOUSE_SECOND_CLICK")) {
+    const open = evList.find((e) => e.eventTypeId === "MOUSE_CLICK" && e.target?.selector === close.target?.selector && e.target?.id === close.target?.id);
+    const openList = actionLists[open?.action?.config?.actionListId];
+    const closeList = actionLists[close.action?.config?.actionListId];
+    if (!openList || !closeList) continue;
+    const scope = new Map<string, string>();
+    for (const g of openList.actionItemGroups ?? []) for (const it of g.actionItems) {
+      const t = it.config?.target;
+      if (t?.selector && t.useEventTarget && t.useEventTarget !== true) scope.set(t.selector, t.useEventTarget);
+    }
+    for (const g of closeList.actionItemGroups ?? []) for (const it of g.actionItems) {
+      const t = it.config?.target;
+      if (t?.selector && !t.useEventTarget && scope.has(t.selector)) t.useEventTarget = scope.get(t.selector);
+    }
+  }
+}
+// Header fix hook (agency QA rule): page ids listed here get HEADER_REF_PAGE's header scroll events cloned.
+// EMC (QA 2026-11-23): no header scroll animation by design (sticky white navbar on every page; a-26/a-27 have an
+// empty target = no-op on Webflow too) → nothing to clone.
+const HEADER_REF_PAGE = "";
+const HEADER_FIX_PAGES: string[] = [];
+const events: Record<string, any> = { ...ix2.events };
+const pageEvents = (pid: string, list: string) =>
+  Object.values(events).filter((e: any) => e.target?.appliesTo === "PAGE" && e.target.id === pid && e.action?.config?.actionListId === list);
+for (const pid of HEADER_FIX_PAGES) {
+  for (const list of ["a-20", "a-26", "a-28"]) {
+    if (pageEvents(pid, list).length) continue;
+    for (const ref of pageEvents(HEADER_REF_PAGE, list)) {
+      const id = `${ref.id}-${pid.slice(-6)}`;
+      const target = { ...ref.target, id: pid };
+      events[id] = { ...ref, id, target, targets: [target] };
+    }
+  }
+}
+const data = JSON.stringify({ events, actionLists });
 ---
 
 <script is:inline type="application/json" id="wf-ix2-data" set:html={data} />
@@ -89,9 +131,14 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
   };
   function resolve(target: Cfg, trigger: Element | null): Element[] {
     if (!target) return trigger ? [trigger] : [];
+    // An empty target ({}) matches nothing in webflow.js (All Pets: the directions link's click action a-25
+    // would otherwise hide the address on load).
+    if (!Object.keys(target).length) return [];
     if (target.useEventTarget === true) return trigger ? [trigger] : [];
     if (target.appliesTo === "BODY") return [document.body];
-    if (target.useEventTarget === "CHILDREN" && trigger) return target.selector ? [...trigger.querySelectorAll(target.selector)] : target.id ? byWid(target.id).filter((e) => trigger.contains(e)) : [];
+    // webflow.js filters CHILDREN with contains(), which includes the trigger itself (Clifton's navbar
+    // "Button Animation" a-26 targets `.button` children of a hovered .button: the button lifts itself)
+    if (target.useEventTarget === "CHILDREN" && trigger) return target.selector ? [...(trigger.matches(target.selector) ? [trigger] : []), ...trigger.querySelectorAll(target.selector)] : target.id ? byWid(target.id).filter((e) => trigger.contains(e)) : [];
     if (target.useEventTarget === "SIBLINGS" && trigger) {
       const sibs = [...(trigger.parentElement?.children ?? [])].filter((e) => e !== trigger);
       return target.selector ? sibs.filter((e) => e.matches(target.selector)) : sibs;
@@ -105,9 +152,27 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
     return trigger ? [trigger] : [];
   }
 
+  // Like webflow.js autoStopEventId: playing an event on an element stops the running instance of its paired
+  // event there (hover in <-> out) and its own previous run, including groups/delayed items not started yet.
+  // Without it a hover-out could be overridden by the hover-in's delayed items (RM paw decorations stayed lit).
+  type Alive = () => boolean;
+  const always: Alive = () => true;
+  let curAlive: Alive = always; // set synchronously around runItem() so tween() can pick it up
+  const gens = new WeakMap<Element, Map<string, number>>();
+  const bumpGen = (el: Element, id: string | undefined) => {
+    if (!id) return 0;
+    const m = gens.get(el) ?? new Map<string, number>();
+    gens.set(el, m);
+    const g = (m.get(id) ?? 0) + 1;
+    m.set(id, g);
+    return g;
+  };
+  const genOf = (el: Element, id: string) => gens.get(el)?.get(id) ?? 0;
+
   // ---------- tweening ----------
   const running = new WeakMap<Element, Map<string, number>>();
   function tween(el: HTMLElement, kind: string, from: number[], to: number[], dur: number, ease: (t: number) => number, apply: (v: number[]) => void) {
+    const alive = curAlive;
     const runs = running.get(el) ?? new Map();
     running.set(el, runs);
     const token = Math.random();
@@ -119,7 +184,7 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       // and make it appear already finished
       let t0 = -1;
       const step = (now: number) => {
-        if (runs.get(kind) !== token) return res();
+        if (runs.get(kind) !== token || !alive()) return res();
         if (t0 < 0) t0 = now;
         const k = Math.max(0, Math.min(1, (now - t0) / dur));
         const e = ease(k);
@@ -129,14 +194,31 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       requestAnimationFrame(step);
     });
   }
+  // STYLE_SIZE: width/height in the action's unit ("AUTO" = auto); tweened from the current inline value
+  // when it is in the same unit, else set at once (Webflow's own tween does the same visually for these cases).
+  function setSize(el: HTMLElement, c: Cfg, dur: number, ease: (t: number) => number) {
+    for (const [prop, v, u] of [["width", c.widthValue, c.widthUnit], ["height", c.heightValue, c.heightUnit]] as const) {
+      if (u === "AUTO") { el.style[prop] = "auto"; continue; }
+      if (v === undefined || v === null) continue;
+      const un = unit(u);
+      const cur = el.style[prop].endsWith(un) ? parseFloat(el.style[prop]) : NaN;
+      if (isNaN(cur) || dur <= 0) { el.style[prop] = `${v}${un}`; continue; }
+      tween(el, prop, [cur], [+v], dur, ease, (x) => { el.style[prop] = `${x[0]}${un}`; });
+    }
+  }
   const val = (v: any, cur: number) => (v === undefined || v === null ? cur : +v);
 
-  function runItem(it: Cfg, trigger: Element | null): Promise<void> {
+  function runItem(it: Cfg, trigger: Element | null, alive: Alive = always): Promise<void> {
     const c = it.config;
     const els = resolve(c.target, trigger) as HTMLElement[];
     const dur = c.duration ?? 0;
     const ease = easeFn(c.easing);
-    const go = () => Promise.all(els.map((el) => {
+    const go = () => {
+      if (!alive()) return Promise.resolve();
+      curAlive = alive;
+      try { return goAll(); } finally { curAlive = always; }
+    };
+    const goAll = () => Promise.all(els.map((el) => {
       const s = st(el);
       switch (it.actionTypeId) {
         case "TRANSFORM_MOVE": {
@@ -164,6 +246,21 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
         case "GENERAL_DISPLAY":
           el.style.display = c.value;
           return Promise.resolve();
+        case "STYLE_SIZE":
+          setSize(el, c, dur, ease);
+          return Promise.resolve();
+        case "STYLE_TEXT_COLOR":
+        case "STYLE_BACKGROUND_COLOR":
+        case "STYLE_BORDER": {
+          // Webflow color actions: rValue/gValue/bValue/aValue, tweened from the current computed color
+          if (c.rValue === undefined || c.rValue === null) return Promise.resolve();
+          const prop = it.actionTypeId === "STYLE_TEXT_COLOR" ? "color" : it.actionTypeId === "STYLE_BORDER" ? "borderColor" : "backgroundColor";
+          const cur = (getComputedStyle(el)[prop] as string).match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 1];
+          const to = [+c.rValue, +c.gValue, +c.bValue, c.aValue === undefined ? 1 : +c.aValue];
+          return tween(el, prop, [cur[0], cur[1], cur[2], cur[3] ?? 1], to, dur, ease, (v) => {
+            (el.style as any)[prop] = `rgba(${Math.round(v[0])}, ${Math.round(v[1])}, ${Math.round(v[2])}, ${v[3]})`;
+          });
+        }
         default:
           return Promise.resolve();
       }
@@ -171,7 +268,7 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
     return c.delay ? new Promise((r) => setTimeout(() => go().then(r), reduce ? 0 : c.delay)) : go();
   }
 
-  async function playList(listId: string, trigger: Element | null, initialOnly = false) {
+  async function playList(listId: string, trigger: Element | null, initialOnly = false, alive: Alive = always) {
     const list = IX.actionLists[listId];
     if (!list?.actionItemGroups) return;
     const groups = list.actionItemGroups as Cfg[];
@@ -179,15 +276,22 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       if (list.useFirstGroupAsInitialState) await Promise.all(groups[0].actionItems.map((it: Cfg) => runItem({ ...it, config: { ...it.config, duration: 0, delay: 0 } }, trigger)));
       return;
     }
-    // like webflow.js (startActionGroup: `0===o&&y&&o++`): with useFirstGroupAsInitialState the first
-    // group is only the initial state (applied at bind time), so playback starts at the second group —
-    // playing it would add its duration (often 500ms) as a dead delay before the real animation
-    const start = list.useFirstGroupAsInitialState && groups.length > 1 ? 1 : 0;
-    for (const g of groups.slice(start)) await Promise.all(g.actionItems.map((it: Cfg) => runItem(it, trigger)));
+    // Like webflow.js (`0===u&&_&&u++`): a list whose first group is its initial state starts playing at group 1.
+    for (const g of list.useFirstGroupAsInitialState ? groups.slice(1) : groups) {
+      if (!alive()) return;
+      await Promise.all(g.actionItems.map((it: Cfg) => runItem(it, trigger, alive)));
+    }
   }
 
   // ---------- events ----------
   const inMq = (ev: Cfg) => !ev.mediaQueries || ev.mediaQueries.includes(bp());
+  function startEvent(ev: Cfg, el: Element | null) {
+    const key = el ?? document.body;
+    bumpGen(key, ev.action?.config?.autoStopEventId);
+    const g = bumpGen(key, ev.id);
+    return playList(ev.action.config.actionListId, el, false, () => genOf(key, ev.id) === g);
+  }
+
   function triggers(ev: Cfg): Element[] {
     const t = ev.target;
     if (t.appliesTo === "PAGE") return t.id === pageId ? [document.body] : [];
@@ -199,19 +303,20 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
   const events = Object.values(IX.events || {}) as Cfg[];
   const clickPairs = new Map<Element, Cfg[]>();
   const scrollDir: Cfg[] = [];
+  const pageScroll: Cfg[] = []; // continuous actions keyed to page scroll progress (0–100%)
 
   for (const ev of events) {
     const listId = ev.action?.config?.actionListId;
     if (!listId) continue;
     const delay = (ev.config?.delay as number) || 0;
-    const play = (el: Element | null) => (delay && !reduce ? setTimeout(() => playList(listId, el), delay) : playList(listId, el));
+    const play = (el: Element | null) => (delay && !reduce ? setTimeout(() => startEvent(ev, el), delay) : startEvent(ev, el));
     const els = triggers(ev);
     if (!els.length) continue;
-    // webflow.js renders every event's initial-state group when it binds the event (not only for
-    // scroll reveals, which do it per element below)
-    if (!ev.eventTypeId.startsWith("SCROLL_") && inMq(ev) && IX.actionLists[listId]?.useFirstGroupAsInitialState) {
-      if (ev.target?.appliesTo === "PAGE") playList(listId, null, true);
-      else for (const el of els) playList(listId, el, true);
+    // Like webflow.js: an action list flagged useFirstGroupAsInitialState puts its first group in place at
+    // page load (e.g. FAQ answers hidden, hover overlays reset) — not only for scroll reveals.
+    // (Scroll-into-view sets its own initial state below.)
+    if (!["SCROLL_INTO_VIEW", "SCROLL_OUT_OF_VIEW"].includes(ev.eventTypeId) && inMq(ev) && IX.actionLists[listId]?.useFirstGroupAsInitialState) {
+      for (const el of els) playList(listId, el === document.body ? null : el, true);
     }
     switch (ev.eventTypeId) {
       case "PAGE_START":
@@ -223,6 +328,9 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       case "PAGE_SCROLL_UP":
       case "PAGE_SCROLL_DOWN":
         scrollDir.push(ev);
+        break;
+      case "PAGE_SCROLL":
+        if (ev.action.actionTypeId === "GENERAL_CONTINUOUS_ACTION") pageScroll.push(ev);
         break;
       case "SCROLL_INTO_VIEW":
       case "SCROLL_OUT_OF_VIEW": {
@@ -272,8 +380,7 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       n++;
       for (const ev of set) if (inMq(ev)) {
         const d = ev.config?.delay || 0;
-        const id = ev.action.config.actionListId;
-        d ? setTimeout(() => playList(id, el), d) : playList(id, el);
+        d ? setTimeout(() => startEvent(ev, el), d) : startEvent(ev, el);
       }
     });
   }
@@ -286,8 +393,43 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       last = now;
       if (d === dir) return;
       dir = d;
-      for (const ev of scrollDir) if (ev.eventTypeId === d && inMq(ev)) playList(ev.action.config.actionListId, null);
+      for (const ev of scrollDir) if (ev.eventTypeId === d && inMq(ev)) startEvent(ev, null);
     }, { passive: true });
+  }
+
+  // Continuous page-scroll actions (e.g. the navbar slide-in): each action item is interpolated between the
+  // keyframes around the current scroll progress, as webflow.js does for SCROLL_PROGRESS parameter groups.
+  if (pageScroll.length) {
+    const applyScroll = () => {
+      const max = document.documentElement.scrollHeight - innerHeight;
+      const prog = max > 0 ? Math.min(100, Math.max(0, (scrollY / max) * 100)) : 0;
+      for (const ev of pageScroll) {
+        if (!inMq(ev)) continue;
+        const list = IX.actionLists[ev.action.config.actionListId];
+        for (const pg of list?.continuousParameterGroups ?? []) {
+          if (pg.type !== "SCROLL_PROGRESS") continue;
+          const kfs = pg.continuousActionGroups as Cfg[];
+          let a = kfs[0], b = kfs[kfs.length - 1];
+          for (let i = 0; i < kfs.length - 1; i++) if (prog >= kfs[i].keyframe && prog <= kfs[i + 1].keyframe) { a = kfs[i]; b = kfs[i + 1]; break; }
+          const span = b.keyframe - a.keyframe;
+          const k = span > 0 ? Math.min(1, Math.max(0, (prog - a.keyframe) / span)) : 1;
+          a.actionItems.forEach((ia: Cfg, idx: number) => {
+            const ib = b.actionItems.find((x: Cfg) => x.actionTypeId === ia.actionTypeId && JSON.stringify(x.config.target) === JSON.stringify(ia.config.target)) ?? b.actionItems[idx] ?? ia;
+            const e = easeFn(ia.config.easing)(k);
+            const lerp = (x: any, y: any) => (x === undefined || x === null ? y : y === undefined || y === null ? x : +x + (+y - +x) * e);
+            const cfg = { ...ia.config, duration: 0, delay: 0 };
+            if (ia.actionTypeId === "STYLE_OPACITY") cfg.value = lerp(ia.config.value, ib.config.value);
+            else if (ia.actionTypeId === "STYLE_SIZE") { cfg.widthValue = lerp(ia.config.widthValue, ib.config.widthValue); cfg.heightValue = lerp(ia.config.heightValue, ib.config.heightValue); }
+            else if (/^STYLE_(TEXT_COLOR|BACKGROUND_COLOR|BORDER)$/.test(ia.actionTypeId)) { for (const key of ["rValue", "gValue", "bValue", "aValue"]) cfg[key] = lerp(ia.config[key], ib.config[key]); }
+            else for (const key of ["xValue", "yValue", "zValue"]) if (key in ia.config) cfg[key] = lerp(ia.config[key], ib.config[key]);
+            runItem({ ...ia, config: cfg }, null);
+          });
+        }
+      }
+    };
+    applyScroll();
+    addEventListener("scroll", applyScroll, { passive: true });
+    addEventListener("resize", applyScroll);
   }
 
   // ---------- Webflow components ----------
@@ -323,6 +465,34 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
     document.querySelectorAll(".w-dropdown.w--open").forEach((dd) => { if (!dd.contains(e.target as Node)) closeDropdown(dd); });
   });
 
+  // Legacy IX1 interactions (data-ix), from webflow.js's Webflow.require('ix').init([...]). Clawington has one (same as All Pets):
+  // "shortend" on the menu button — its three lines fold into an X when the nav opens (stepsA) and back (stepsB).
+  const IX1_EASE: Record<string, string> = { "ease-in-out-back": "cubic-bezier(0.68, -0.55, 0.265, 1.55)", ease: "ease" };
+  const IX1: Record<string, { type: string; selector: string; stepsA: Cfg; stepsB: Cfg }[]> = {
+    shortend: [
+      { type: "navbar", selector: ".line-1", stepsA: { width: "16px", transition: "transform 200 ease-in-out-back 0, width 350ms ease-in-out-back 0", x: "-8px", y: "2px", rotateZ: "45deg" }, stepsB: { width: "35px", transition: "transform 200 ease-in-out-back 0, width 200 ease 0", x: "0px", y: "0px", rotateZ: "0deg" } },
+      { type: "navbar", selector: ".line-8", stepsA: { transition: "transform 350ms ease-in-out-back 0", rotateZ: "-45deg" }, stepsB: { width: "35px", transition: "transform 200 ease-in-out-back 0, width 200 ease 0", x: "0px", y: "0px", rotateZ: "0deg" } },
+      { type: "navbar", selector: ".line-9", stepsA: { width: "16px", transition: "transform 350ms ease-in-out-back 0, width 350ms ease-in-out-back 0", x: "8px", y: "-2px", rotateZ: "45deg" }, stepsB: { width: "35px", transition: "transform 200 ease-in-out-back 0, width 200ms ease 0", x: "0px", y: "0px", rotateZ: "0deg" } },
+    ],
+  };
+  const ix1Transition = (t: string) => t.split(",").map((p) => {
+    const [prop, ms, ease] = p.trim().split(/\s+/);
+    return `${prop} ${parseInt(ms)}ms ${IX1_EASE[ease] ?? ease}`;
+  }).join(", ");
+  function ix1Navbar(root: HTMLElement, open: boolean) {
+    const els = [root, ...root.querySelectorAll<HTMLElement>("[data-ix]")].filter((e) => e.dataset.ix);
+    for (const el of els) for (const tr of IX1[el.dataset.ix!] ?? []) {
+      if (tr.type !== "navbar") continue;
+      const s = open ? tr.stepsA : tr.stepsB;
+      el.querySelectorAll<HTMLElement>(tr.selector).forEach((t) => {
+        t.style.transformStyle = "preserve-3d";
+        t.style.transition = reduce ? "none" : `all, ${ix1Transition(s.transition)}`;
+        if (s.width) t.style.width = s.width;
+        t.style.transform = `translateX(${s.x ?? "0px"}) translateY(${s.y ?? "0px"}) translateZ(0px) rotateX(0deg) rotateY(0deg) rotateZ(${s.rotateZ ?? "0deg"})`;
+      });
+    }
+  }
+
   // Nav menu: collapses at data-collapse (medium = ≤991px) into Webflow's overlay
   document.querySelectorAll<HTMLElement>(".w-nav").forEach((nav, idx) => {
     const btn = nav.querySelector<HTMLElement>(".w-nav-button");
@@ -348,6 +518,7 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       isOpen = o;
       btn.classList.toggle("w--open", o);
       btn.setAttribute("aria-expanded", String(o));
+      ix1Navbar(btn, o);
       if (o) {
         overlay.appendChild(menu);
         menu.setAttribute("data-nav-menu-open", "");
@@ -408,9 +579,14 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
     let rels: (number | null)[] = slides.map(() => null);
     const dots: HTMLElement[] = [];
 
+    // distance between two neighbouring slides in the strip (slide width + its margin). webflow.js moves by the
+    // slides' real offsets, so a slide with a margin (Google reviews cards) advances by width + margin, and
+    // the next card peeks into the mask exactly as on live
+    const pitch = () => (slides[1].offsetLeft - slides[0].offsetLeft) || slides[0].offsetWidth || mask.offsetWidth;
     const layout = () => {
-      const w = slides[0].offsetWidth || mask.offsetWidth;
-      const pp = Math.max(1, Math.round(mask.offsetWidth / w));
+      const w = pitch();
+      // the mask can still be 0 wide when this runs (layout not settled): count 1 per page until it is
+      const pp = w > 0 && mask.offsetWidth > 0 ? Math.max(1, Math.round(mask.offsetWidth / w)) : 1;
       if (pp === perPage && dots.length) return false;
       perPage = pp;
       pages = Math.ceil(slides.length / perPage);
@@ -437,10 +613,11 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
 
     // rel = a slide's page position relative to the current page (0 = in view, 1 = next page to the right…)
     const place = (s: HTMLElement, k: number, rel: number, anim: boolean) => {
-      const w = slides[0].offsetWidth;
-      const target = rel * mask.offsetWidth + (k % perPage) * w; // left edge inside the mask
+      const w = pitch();
+      // left edge inside the mask (a page = perPage slide pitches, like webflow.js)
+      const target = rel * perPage * w + (k % perPage) * w;
       s.style.transition = anim && !reduce ? `transform ${dur}ms ${easing}` : "none";
-      s.style.transform = `translateX(${target - k * w}px)`;
+      s.style.transform = `translateX(${target - (s.offsetLeft - slides[0].offsetLeft)}px)`;
     };
     const show = (p: number, dir: number, animate = true) => {
       slides.forEach((s, k) => {
@@ -465,6 +642,13 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
         }
       });
       dots.forEach((d, k) => d.classList.toggle("w-active", k === p));
+      // data-hide-arrows on a non-infinite slider: webflow.js hides the left arrow on the first page and the
+      // right arrow on the last, and shows them (display:block, over the CSS) everywhere else
+      if (slider.dataset.hideArrows === "true" && !infinite) {
+        const l = slider.querySelector<HTMLElement>(".w-slider-arrow-left"), r = slider.querySelector<HTMLElement>(".w-slider-arrow-right");
+        if (l) l.style.display = p === 0 ? "none" : "block";
+        if (r) r.style.display = p === pages - 1 ? "none" : "block";
+      }
     };
     const go = (n: number, dir: number) => {
       const p = infinite ? (n + pages) % pages : Math.max(0, Math.min(pages - 1, n));
@@ -478,16 +662,66 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
     let timer = 0;
     const restart = () => {
       clearInterval(timer);
-      if (slider.dataset.autoplay === "true" && !reduce) timer = window.setInterval(() => go(page + 1, 1), delay + dur);
+      if (slider.dataset.autoplay === "true" && !reduce) timer = window.setInterval(() => go(!infinite && page === pages - 1 ? 0 : page + 1, 1), delay + dur); // autoplay wraps, as webflow.js does
     };
     // swipe
     let x0: number | null = null;
     mask.addEventListener("pointerdown", (e) => { x0 = e.clientX; });
     mask.addEventListener("pointerup", (e) => { if (x0 !== null && Math.abs(e.clientX - x0) > 40) { const d = e.clientX < x0 ? 1 : -1; go(page + d, d); } x0 = null; });
     addEventListener("resize", () => { layout(); show(page, 1, false); });
+    addEventListener("load", () => { if (layout()) show(page, 1, false); });
+    // webflow.js adds a live region as the mask's last child that announces the current slide
+    if (!slider.querySelector(".w-slider-aria-label")) {
+      const live = document.createElement("div");
+      live.className = "w-slider-aria-label";
+      live.setAttribute("aria-live", "off");
+      live.setAttribute("aria-atomic", "true");
+      live.setAttribute("data-wf-ignore", "");
+      mask.appendChild(live);
+    }
     layout();
     show(0, 1, false);
     restart();
+  });
+
+  // Tabs (All Pets /wellness-plans): like webflow.js — the link gets .w--current, the pane .w--tab-active;
+  // the old pane fades out over data-duration-out, then the new one fades in over data-duration-in.
+  document.querySelectorAll<HTMLElement>(".w-tabs").forEach((tabs, ti) => {
+    const links = [...tabs.querySelectorAll<HTMLAnchorElement>(":scope > .w-tab-menu > .w-tab-link")];
+    const panes = [...tabs.querySelectorAll<HTMLElement>(":scope > .w-tab-content > .w-tab-pane")];
+    const dIn = reduce ? 0 : +(tabs.dataset.durationIn || 300);
+    const dOut = reduce ? 0 : +(tabs.dataset.durationOut || 100);
+    const ease = tabs.dataset.easing || "ease";
+    tabs.querySelector(":scope > .w-tab-menu")?.setAttribute("role", "tablist");
+    links.forEach((l, i) => {
+      const pane = panes.find((p) => p.dataset.wTab === l.dataset.wTab);
+      const id = `w-tabs-${ti}-data-w-tab-${i}`, pid = `w-tabs-${ti}-data-w-pane-${i}`;
+      l.id = id; l.href = `#${pid}`; l.setAttribute("role", "tab"); l.setAttribute("aria-controls", pid);
+      l.setAttribute("aria-selected", String(l.classList.contains("w--current")));
+      if (!l.classList.contains("w--current")) l.tabIndex = -1;
+      if (pane) { pane.id = pid; pane.setAttribute("role", "tabpanel"); pane.setAttribute("aria-labelledby", id); }
+    });
+    let busy = false;
+    links.forEach((l) => l.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (busy || l.classList.contains("w--current")) return;
+      const next = panes.find((p) => p.dataset.wTab === l.dataset.wTab);
+      const cur = panes.find((p) => p.classList.contains("w--tab-active"));
+      links.forEach((x) => { const on = x === l; x.classList.toggle("w--current", on); x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; });
+      tabs.dataset.current = l.dataset.wTab;
+      busy = true;
+      const fadeIn = () => {
+        if (cur) { cur.classList.remove("w--tab-active"); cur.style.opacity = ""; cur.style.transition = ""; }
+        if (!next) { busy = false; return; }
+        next.classList.add("w--tab-active");
+        next.style.transition = "none"; next.style.opacity = "0";
+        void next.offsetWidth; // commit opacity 0 before fading in (no rAF: it never fires in background tabs)
+        next.style.transition = `opacity ${dIn}ms ${ease}`; next.style.opacity = "1";
+        setTimeout(() => { next.style.transition = ""; next.style.opacity = ""; busy = false; }, dIn);
+      };
+      if (cur && dOut) { cur.style.transition = `opacity ${dOut}ms ${ease}`; cur.style.opacity = "0"; setTimeout(fadeIn, dOut); }
+      else fadeIn();
+    }));
   });
 
   // Lightbox (Webflow's markup + classes, so the ported lightbox CSS applies)
@@ -601,7 +835,7 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
     });
   });
 
-  // Google reviews pill (footer embed): same API call as the live site
+  // Google reviews pill (footer embed): same API call (and place id) as the live site
   const reviews = document.getElementById("reviews-container");
   if (reviews) {
     fetch("https://vetmarketing.googlewidget.com/api/reviews/ChIJf8ZsqQlPR4YRE9P5Ltn_nkU")
@@ -645,7 +879,8 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
     // highest top among the small fixed things parked at the bottom of the screen (bar, chat, estimator…)
     const clearance = (b: HTMLElement) => {
       let top = b.getBoundingClientRect().top;
-      for (const el of document.body.querySelectorAll<HTMLElement>("body > *, body > * > *")) {
+      // every depth: Bradley Hills' PetDesk "Request Appointment" button sits inside a footer embed
+      for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
         if (getComputedStyle(el).position !== "fixed" || !el.offsetHeight) continue;
         const r = el.getBoundingClientRect();
         if (r.height < innerHeight * 0.4 && r.bottom > innerHeight - 220 && r.top < top) top = r.top;
@@ -659,9 +894,11 @@ const data = JSON.stringify({ events: ix2.events, actionLists: ix2.actionLists }
       if (!b || !el) return;
       // only what's missing: space already under the last line of text (footer padding) counts
       let textBottom = -Infinity;
+      // text inside fixed things (Clawington's callbar lives inside .footer) isn't the footer's last line
+      const inFixed = (e: Element | null) => { for (let x = e; x && x !== el; x = x.parentElement) if (getComputedStyle(x).position === "fixed") return true; return false; };
       const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       for (let n = tw.nextNode(); n; n = tw.nextNode()) {
-        if (!n.textContent!.trim() || !n.parentElement?.getClientRects().length) continue;
+        if (!n.textContent!.trim() || !n.parentElement?.getClientRects().length || inFixed(n.parentElement)) continue;
         const r = document.createRange(); r.selectNodeContents(n);
         const rb = r.getBoundingClientRect();
         if (rb.height && rb.width && rb.bottom > textBottom) textBottom = rb.bottom;

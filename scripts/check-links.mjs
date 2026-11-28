@@ -40,6 +40,9 @@ const resolves = (url) => {
   return [rel, `${rel}/index.html`, `${rel}.html`].some((candidate) => fs.existsSync(path.join(dist, candidate)));
 };
 
+// /services-3/emergency-vet-care-in-conroe lists 3 after-hours ER hospitals; their links dial those hospitals.
+const EXTERNAL_TEL = new Set(["+19365393800", "+18326165000", "+12817687878"]);
+
 const broken = new Map();
 const telNumbers = new Map(); // number → pages
 let checked = 0;
@@ -48,7 +51,7 @@ for (const file of files) {
   const html = fs.readFileSync(file, "utf8");
   for (const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const url = match[1];
-    if (url.startsWith("tel:")) {
+    if (url.startsWith("tel:") && !EXTERNAL_TEL.has(url.slice(4))) {
       const num = url.slice(4);
       if (!telNumbers.has(num)) telNumbers.set(num, new Set());
       telNumbers.get(num).add(page);

@@ -11,8 +11,17 @@ export function phoneHref(site: Pick<SiteInfo, "phoneNumber" | "callTrackingNumb
   return toTelHref(site.callTrackingNumber || site.phoneNumber);
 }
 
-/** Rewrites every tel: link inside rich-text content to the tracking number. */
+/** Rewrites tel: links inside rich-text content to the tracking number — except links
+ *  whose visible text is ANOTHER business's number (e.g. referral ER clinics), which keep
+ *  dialing that number. */
 export function withTrackingPhone(html: string, site: Pick<SiteInfo, "phoneNumber" | "callTrackingNumber">) {
   const href = phoneHref(site);
-  return href ? html.replace(/href="tel:[^"]*"/g, `href="${href}"`) : html;
+  if (!href) return html;
+  const own = (site.phoneNumber ?? "").replace(/\D/g, "").slice(-10);
+  return html.replace(/(<a\b[^>]*?)href="tel:[^"]*"([^>]*>)([\s\S]*?)(<\/a>)/g, (m, a, b, inner, end) => {
+    const shown = inner.replace(/<[^>]*>/g, "").match(/\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}/);
+    const digits = shown ? shown[0].replace(/\D/g, "") : "";
+    if (digits && own && digits !== own) return `${a}href="tel:+1${digits}"${b}${inner}${end}`;
+    return `${a}href="${href}"${b}${inner}${end}`;
+  });
 }
