@@ -448,8 +448,9 @@ const data = JSON.stringify({ events, actionLists });
     toggle.setAttribute("aria-haspopup", "menu");
     toggle.setAttribute("aria-expanded", "false");
     const open = () => {
-      // close siblings (other dropdowns at the same level)
-      dd.parentElement?.querySelectorAll(":scope > .w-dropdown.w--open").forEach((o) => o !== dd && closeDropdown(o));
+      // close every other open dropdown (like webflow.js) — not only DOM siblings (ported from HVSE, QA 2026-12-02);
+      // nested parents of dd stay open
+      document.querySelectorAll(".w-dropdown.w--open").forEach((o) => o !== dd && !o.contains(dd) && closeDropdown(o));
       const inOverlay = !!dd.closest("[data-nav-menu-open]");
       toggle.classList.add("w--open");
       list.classList.add("w--open");
@@ -724,19 +725,47 @@ const data = JSON.stringify({ events, actionLists });
     }));
   });
 
+  // Logo swap on scroll (agency rule, Jenifer 2026-12-02): with a transparent header the WHITE logo shows at the
+  // top and only the FULL-COLOR logo once scrolled. EMC: single logo on a white sticky navbar → this is a no-op
+  // (kept for engine parity with HVSE).
+  document.querySelectorAll<HTMLElement>(".w-nav-brand").forEach((brand) => {
+    const white = brand.querySelector<HTMLElement>(":scope > .logo-white");
+    const color = brand.querySelector<HTMLElement>(":scope > .logo");
+    if (!white || !color) return;
+    const driver = color.hasAttribute("data-w-id") ? color : white.hasAttribute("data-w-id") ? white : null;
+    if (!driver) return;
+    const follower = driver === white ? color : white;
+    const sync = () => {
+      const o = parseFloat(driver.style.opacity);
+      follower.style.opacity = String(1 - (Number.isNaN(o) ? 1 : o));
+    };
+    sync();
+    new MutationObserver(sync).observe(driver, { attributes: true, attributeFilter: ["style"] });
+  });
+
   // Lightbox (Webflow's markup + classes, so the ported lightbox CSS applies)
   const lbLinks = [...document.querySelectorAll<HTMLAnchorElement>(".w-lightbox")];
   type LbItem = { url: string; caption?: string };
   const lbData = (a: Element) => {
     try { return JSON.parse(a.querySelector("script.w-json")?.textContent || "{}"); } catch { return {}; }
   };
+  // A link whose Webflow lightbox media was never set (empty items) falls back to its own thumbnail, so a
+  // click always opens the picture that was clicked (live webflow.js opens the group's first one instead).
+  const lbItems = (l: Element): LbItem[] => {
+    const its = (lbData(l).items || []) as LbItem[];
+    if (its.length) return its;
+    const src = l.querySelector("img")?.getAttribute("src");
+    return src ? [{ url: src }] : [];
+  };
   lbLinks.forEach((a) => {
     a.addEventListener("click", (e) => {
       e.preventDefault();
       const d = lbData(a);
       const group = d.group ? lbLinks.filter((l) => lbData(l).group === d.group) : [a];
-      const items: LbItem[] = group.flatMap((l) => (lbData(l).items || []) as LbItem[]);
-      openLightbox(items, Math.max(0, group.indexOf(a)));
+      const items: LbItem[] = group.flatMap(lbItems);
+      // start at the clicked link's first ITEM (links can hold 0 or several items), not at its link index
+      const start = group.slice(0, group.indexOf(a)).reduce((n, l) => n + lbItems(l).length, 0);
+      openLightbox(items, Math.min(start, items.length - 1));
     });
   });
   function openLightbox(items: LbItem[], start: number) {
