@@ -222,5 +222,17 @@
   "__postSample": {
     "route": "/blog/all-about-whipworm-infections-in-dogs-and-how-to-treat-them",
     "pageId": "615b267e4ccaf76be3905e38"
+  },
+  "/privacy-policy": {
+    "file": "privacy-policy.html",
+    "title": "Privacy Policy | East Montgomery County Animal Hospital",
+    "description": "Learn how East Montgomery County Animal Hospital in Conroe, TX collects, uses and protects your information, including text message (SMS) privacy.",
+    "pageId": "616666f19d74fdc23bad06d9"
+  },
+  "/sms-terms": {
+    "file": "sms-terms.html",
+    "title": "SMS Terms | East Montgomery County Animal Hospital",
+    "description": "Text message terms for East Montgomery County Animal Hospital in Conroe, TX: what texts we send, message frequency, rates, and how to reply STOP or HELP.",
+    "pageId": "616666f19d74fdc23bad06d9"
   }
 }
