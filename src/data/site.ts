@@ -106,7 +106,7 @@ export const siteInfo: SiteInfo = {
   googleReviewsLink: "https://search.google.com/local/writereview?placeid=ChIJf8ZsqQlPR4YRE9P5Ltn_nkU",
   yelpReviewLink: "https://www.yelp.com/writeareview/biz/zOG3yqeuA5N0khUniMdJkA?return_url=%2Fbiz%2FzOG3yqeuA5N0khUniMdJkA&source=biz_details_war_button",
   googleWidgetId: "ChIJf8ZsqQlPR4YRE9P5Ltn_nkU",
-  url: "https://www.emcanimalhospital.com",
+  url: "https://emcanimalhospital.com",
   logoWhite: "/images/site/615d1ce02622ec5fe0ac70e9_097b0e974a1673d328035e9984c6ea29_emc-logo-icon.png",
   logoColor: "/images/site/615d1ce02622ec5fe0ac70e9_097b0e974a1673d328035e9984c6ea29_emc-logo-icon.png",
 };
